@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 
 export async function loginAction(email: string, password: string) {
   try {
-    // 1️⃣ Sign in
+    // 1️⃣ Sign in with Supabase Auth
     const { data, error } = await supabaseServerClient.auth.signInWithPassword({
       email,
       password,
@@ -16,15 +16,20 @@ export async function loginAction(email: string, password: string) {
 
     const userId = data.user.id;
 
-    // 2️⃣ Fetch user role / custom data
-    const { data: userRow, error: userErr } = await supabaseServerClient
-      .from("users")
+    // 2️⃣ Load profile for this auth user (login is only for admin / reseller)
+    const { data: profile, error: profileErr } = await supabaseServerClient
+      .from("profiles")
       .select("*")
-      .eq("supabase_uid", userId)
-      .single();
+      .eq("id", userId)
+      .single();  
 
-    if (userErr || !userRow) {
-      return { error: "User record not found." };
+    if (profileErr || !profile) {
+      console.error("Profile error:", profileErr);
+      return { error: "No dashboard access configured for this account." };
+    }
+
+    if (profile.role !== "admin" && profile.role !== "reseller") {
+      return { error: "You are not allowed to access this dashboard." };
     }
 
     // 3️⃣ Store tokens & role in cookies
@@ -59,14 +64,14 @@ export async function loginAction(email: string, password: string) {
     }
 
     // Store role → readable by middleware
-    cookieStore.set("user_role", String(userRow.role || ""), {
+    cookieStore.set("user_role", String(profile.role || ""), {
       path: "/",
     });
 
     return {
       success: true,
       session: data.session,
-      user: userRow,
+      user: profile,
     };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
